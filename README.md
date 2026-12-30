@@ -1,4 +1,4 @@
-# Controle Financeiro
+# rachaconta
 
 [![CI](https://github.com/LittleCesta/controle-financeiro/actions/workflows/ci.yml/badge.svg)](https://github.com/LittleCesta/controle-financeiro/actions/workflows/ci.yml)
 
@@ -138,16 +138,16 @@ No primeiro acesso, abra `/cadastro` e crie a sua conta. Ao criar um grupo você
 
 Para o bot: crie o bot com o `@BotFather` (comando `/newbot`) para obter o token, e descubra o seu ID numérico com o `@userinfobot`.
 
-| Script                        | O que faz                                              |
-| ----------------------------- | ------------------------------------------------------ |
-| `npm run dev`                 | Site com recarga automática (`.env.development`)       |
-| `npm run bot`                 | Bot do Telegram (`.env.development`)                   |
-| `npm run bot:prod`            | Bot com o `.env.production`                            |
-| `npm run claim -- email`      | Atribui grupos antigos à conta (`.env.development`)    |
-| `npm run claim:prod -- email` | O mesmo, no banco de produção                          |
-| `npm test`                    | Testes                                                 |
-| `npm run format`              | Formata o código com o Prettier                        |
-| `npm run build` / `npm start` | Compila para `dist/` / roda o site compilado           |
+| Script                        | O que faz                                           |
+| ----------------------------- | --------------------------------------------------- |
+| `npm run dev`                 | Site com recarga automática (`.env.development`)    |
+| `npm run bot`                 | Bot do Telegram (`.env.development`)                |
+| `npm run bot:prod`            | Bot com o `.env.production`                         |
+| `npm run claim -- email`      | Atribui grupos antigos à conta (`.env.development`) |
+| `npm run claim:prod -- email` | O mesmo, no banco de produção                       |
+| `npm test`                    | Testes                                              |
+| `npm run format`              | Formata o código com o Prettier                     |
+| `npm run build` / `npm start` | Compila para `dist/` / roda o site compilado        |
 
 O `db.ts` define DNS públicos (1.1.1.1 e 8.8.8.8) para o Node, porque em algumas redes a consulta SRV do `mongodb+srv://` (Atlas) é recusada pelo DNS padrão.
 
