@@ -174,11 +174,13 @@ describe("assistente de /gasto", () => {
     );
   });
 
-  it("cancelar descarta o rascunho", async () => {
+  it("cancelar descarta o rascunho e limpa espera por data", async () => {
     const t = setup();
     await t.start();
+    await t.tap("d:ID:dx");
     await t.tap("d:ID:no");
     assert.match(t.card(), /cancelado/);
+    await t.say("02/11");
     await t.tap("d:ID:ok");
     assert.equal(t.saved.length, 0);
     assert.match(t.last("answerCallbackQuery").payload.text, /expirou/);
