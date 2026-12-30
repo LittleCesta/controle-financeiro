@@ -48,18 +48,40 @@ export interface Payment {
   deletedAt?: Date;
 }
 
-// "60,50" ou "60.50" -> 6050 (sempre inteiro em centavos)
+// "60,50", "60.50", "1.200,50" ou "1.200" -> centavos inteiros, sem ponto flutuante
 export function parseMoney(input: string): number {
-  // sem dígito ("", "abc") ou com sinal de menos: recusa, em vez de virar R$ 0,00 ou valor positivo
-  if (input.includes("-") || !/\d/.test(input))
+  const cleaned = input
+    .trim()
+    .replace(/^R\$\s*/i, "")
+    .trim();
+  if (!cleaned || cleaned.includes("-"))
     throw new Error(`Valor inválido: "${input}"`);
-  const t = input.trim().replace(/[^\d.,]/g, "");
-  const n = t.includes(",")
-    ? Number(t.replace(/\./g, "").replace(",", "."))
-    : Number(t);
-  if (!Number.isFinite(n) || n < 0)
+
+  let whole: string;
+  let frac = "00";
+  if (
+    /^\d{1,3}(\.\d{3})*,\d{1,2}$/.test(cleaned) ||
+    /^\d+,\d{1,2}$/.test(cleaned)
+  ) {
+    const [w, f] = cleaned.split(",");
+    whole = w.replace(/\./g, "");
+    frac = f.padEnd(2, "0");
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    whole = cleaned.replace(/\./g, "");
+  } else if (/^\d+\.\d{1,2}$/.test(cleaned)) {
+    const [w, f] = cleaned.split(".");
+    whole = w;
+    frac = f.padEnd(2, "0");
+  } else if (/^\d+$/.test(cleaned)) {
+    whole = cleaned;
+  } else {
     throw new Error(`Valor inválido: "${input}"`);
-  return Math.round(n * 100);
+  }
+
+  const cents = Number(whole) * 100 + Number(frac);
+  if (!Number.isSafeInteger(cents) || cents < 0)
+    throw new Error(`Valor inválido: "${input}"`);
+  return cents;
 }
 
 export const brl = (cents: number) =>
@@ -72,6 +94,17 @@ export function buildShares(
   parts: { personId: ObjectId; cents?: number }[],
 ): Share[] {
   if (!parts.length) throw new Error("Selecione ao menos um participante");
+  const seen = new Set<string>();
+  for (const p of parts) {
+    const key = String(p.personId);
+    if (seen.has(key)) throw new Error("Participante duplicado no gasto");
+    seen.add(key);
+    if (
+      p.cents !== undefined &&
+      (!Number.isSafeInteger(p.cents) || p.cents < 0)
+    )
+      throw new Error("Valor individual inválido");
+  }
   const fixed = parts.reduce((s, p) => s + (p.cents ?? 0), 0);
   const freeCount = parts.filter((p) => p.cents === undefined).length;
   const rest = total - fixed;

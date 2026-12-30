@@ -21,6 +21,11 @@ describe("parseMoney", () => {
 
   it("aceita R$ e separador de milhar", () => {
     assert.equal(parseMoney("R$ 1.200,50"), 120050);
+    assert.equal(parseMoney("R$1.200,50"), 120050);
+    assert.equal(parseMoney("1.200"), 120000);
+    assert.equal(parseMoney("1.200.000"), 120000000);
+    assert.equal(parseMoney("60,5"), 6050);
+    assert.equal(parseMoney("60.5"), 6050);
   });
 
   it("não perde centavos por ponto flutuante", () => {
@@ -28,8 +33,18 @@ describe("parseMoney", () => {
     assert.equal(parseMoney("1.15"), 115); // 1.15 * 100 = 114.99999999999999
   });
 
-  it("recusa vazio, texto e negativo", () => {
-    for (const bad of ["", "abc", "-10", "R$ -5,00"]) {
+  it("recusa vazio, texto, negativo e formatos ambíguos", () => {
+    for (const bad of [
+      "",
+      "abc",
+      "-10",
+      "R$ -5,00",
+      "60abc",
+      "1,999",
+      "10,20,30",
+      "10.20.30",
+      "60 00",
+    ]) {
       assert.throws(
         () => parseMoney(bad),
         /inválido/,
@@ -117,6 +132,18 @@ describe("buildShares", () => {
 
   it("recusa gasto sem participantes", () => {
     assert.throws(() => buildShares(1000, []), /ao menos um participante/);
+  });
+
+  it("recusa participante duplicado ou valor individual negativo", () => {
+    const a = person();
+    assert.throws(
+      () => buildShares(1000, [{ personId: a }, { personId: a }]),
+      /duplicado/,
+    );
+    assert.throws(
+      () => buildShares(1000, [{ personId: a, cents: -100 }]),
+      /inválido/,
+    );
   });
 });
 

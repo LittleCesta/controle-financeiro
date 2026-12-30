@@ -2,7 +2,11 @@ import { Writable } from "node:stream";
 import type { ObjectId } from "mongodb";
 import PDFDocument from "pdfkit";
 import { expenses, groups, outings, payments, people } from "../config/db";
+import { ENVIRONMENT } from "../config/environment";
 import { balances, brl, settle } from "../domain/finance";
+
+const formatDateBR = (date: Date) =>
+  date.toLocaleDateString("pt-BR", { timeZone: ENVIRONMENT.timeZone });
 
 export interface ReportData {
   groupName: string;
@@ -26,8 +30,13 @@ const POS = "#0f766e";
 const NEG = "#b91c1c";
 
 // Gera o PDF direto no stream de saída (a resposta HTTP), sem arquivo temporário
-export function renderReport(out: Writable, d: ReportData) {
+export function renderReport(
+  out: Writable,
+  d: ReportData,
+  onError?: (err: Error) => void,
+) {
   const doc = new PDFDocument({ size: "A4", margin: 50 });
+  if (onError) doc.on("error", onError);
   doc.pipe(out);
 
   const left = doc.page.margins.left;
@@ -73,12 +82,9 @@ export function renderReport(out: Writable, d: ReportData) {
       .font("Helvetica-Bold")
       .fontSize(11)
       .fillColor(INK)
-      .text(
-        `${e.date.toLocaleDateString("pt-BR")}   ${e.description}`,
-        left,
-        y,
-        { width: width - valueW - 8 },
-      );
+      .text(`${formatDateBR(e.date)}   ${e.description}`, left, y, {
+        width: width - valueW - 8,
+      });
     const titleEnd = doc.y;
     doc.text(brl(e.cents), left + width - valueW, y, {
       width: valueW,
@@ -129,11 +135,7 @@ export function renderReport(out: Writable, d: ReportData) {
     .font("Helvetica")
     .fontSize(10)
     .fillColor(MUTED)
-    .text(
-      `Relatório gerado em ${new Date().toLocaleDateString("pt-BR")}`,
-      left,
-      doc.y,
-    );
+    .text(`Relatório gerado em ${formatDateBR(new Date())}`, left, doc.y);
 
   section("Quanto cada um deve");
   if (!d.balances.length) note("Nenhuma pessoa cadastrada.");
@@ -163,7 +165,7 @@ export function renderReport(out: Writable, d: ReportData) {
   if (!d.payments.length) note("Nenhum pagamento registrado.");
   for (const p of d.payments) {
     row(
-      `${p.date.toLocaleDateString("pt-BR")}   ${p.fromName} pagou a ${p.toName}`,
+      `${formatDateBR(p.date)}   ${p.fromName} pagou a ${p.toName}`,
       brl(p.cents),
     );
   }
@@ -236,6 +238,7 @@ export const reportFileName = (groupName: string) =>
       .toLowerCase() || "grupo"
   }-${new Date()
     .toLocaleDateString("pt-BR", {
+      timeZone: ENVIRONMENT.timeZone,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -254,6 +257,6 @@ export function renderReportBuffer(d: ReportData): Promise<Buffer> {
     });
     sink.on("finish", () => resolve(Buffer.concat(chunks)));
     sink.on("error", reject);
-    renderReport(sink, d);
+    renderReport(sink, d, reject);
   });
 }

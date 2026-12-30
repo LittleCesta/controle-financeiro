@@ -1,9 +1,14 @@
 import { Router } from "express";
 import { users } from "../../config/db";
 import { hashPassword, safeNext, startSession, verifyPassword } from "../auth";
-import { h } from "../http";
+import { h, rateLimit, readString } from "../http";
 
 const router = Router();
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: "Muitas tentativas. Aguarde alguns minutos e tente novamente.",
+});
 
 router.get("/login", (req, res) => {
   res.render("auth/form", {
@@ -27,15 +32,14 @@ router.get("/cadastro", (req, res) => {
 
 router.post(
   "/login",
+  authLimiter,
   h(async (req, res) => {
     const dest = safeNext(req.body.next);
-    const email = String(req.body.email).trim().toLowerCase();
-    const user = await users.findOne({ email });
+    const email = readString(req.body.email).trim().toLowerCase();
+    const password = readString(req.body.password);
+    const user = email ? await users.findOne({ email }) : null;
     // mesma mensagem para e-mail inexistente e senha errada: não revela quem tem conta
-    if (
-      !user ||
-      !(await verifyPassword(String(req.body.password), user.passwordHash))
-    ) {
+    if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return res.status(401).render("auth/form", {
         mode: "login",
         error: "E-mail ou senha incorretos",
@@ -51,11 +55,12 @@ router.post(
 
 router.post(
   "/cadastro",
+  authLimiter,
   h(async (req, res) => {
     const dest = safeNext(req.body.next);
-    const name = String(req.body.name).trim();
-    const email = String(req.body.email).trim().toLowerCase();
-    const password = String(req.body.password);
+    const name = readString(req.body.name).trim();
+    const email = readString(req.body.email).trim().toLowerCase();
+    const password = readString(req.body.password);
     const fail = (error: string) =>
       res.status(400).render("auth/form", {
         mode: "register",

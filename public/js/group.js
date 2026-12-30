@@ -46,3 +46,8 @@ document.querySelectorAll("[data-copy-target]").forEach((btn) => {
     }, 2000);
   });
 });
+
+// Envia filtros/ordenação automaticamente sem atributos onchange inline (compatível com CSP)
+document.querySelectorAll("[data-auto-submit]").forEach((el) => {
+  el.addEventListener("change", () => el.form?.submit());
+});

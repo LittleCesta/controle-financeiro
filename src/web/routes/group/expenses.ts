@@ -1,33 +1,57 @@
 import { Router } from "express";
 import { ObjectId } from "mongodb";
-import { groups, people, outings, expenses } from "../../../config/db";
+import { people, outings, expenses } from "../../../config/db";
 import { parseMoney } from "../../../domain/finance";
 import {
   createExpense,
   updateExpense,
   type NewExpense,
 } from "../../../services/expenses";
-import { h } from "../../http";
+import {
+  formatDateInput,
+  h,
+  HttpError,
+  parseObjectId,
+  readString,
+} from "../../http";
 
 const router = Router({ mergeParams: true });
+
+function parseFormDate(raw: string): Date {
+  const s = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    throw new HttpError(400, "Data inválida");
+  }
+  const d = new Date(`${s}T12:00:00`); // meio-dia evita virar o dia por fuso horário
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) {
+    throw new HttpError(400, "Data inválida");
+  }
+  return d;
+}
 
 // Lê o formulário de gasto (usado ao criar e ao editar)
 function expenseFromForm(
   gid: ObjectId,
-  b: Record<string, string | string[]>,
+  b: Record<string, unknown>,
 ): NewExpense {
-  const ids = ([] as string[]).concat(b.participants ?? []);
+  const rawParticipants = Array.isArray(b.participants)
+    ? b.participants
+    : b.participants
+      ? [b.participants]
+      : [];
+  const outingRaw = readString(b.outingId).trim();
   return {
     groupId: gid,
-    description: String(b.description),
-    cents: parseMoney(String(b.amount)),
-    paidBy: new ObjectId(String(b.paidBy)),
-    outingId: b.outingId ? new ObjectId(String(b.outingId)) : undefined,
-    date: new Date(`${b.date}T12:00:00`), // meio-dia evita virar o dia por fuso horário
-    parts: ids.map((id) => {
-      const raw = String(b[`custom_${id}`] ?? "").trim();
+    description: readString(b.description),
+    cents: parseMoney(readString(b.amount)),
+    paidBy: parseObjectId(b.paidBy, "Quem pagou"),
+    outingId: outingRaw ? parseObjectId(outingRaw, "Saída") : undefined,
+    date: parseFormDate(readString(b.date)),
+    parts: rawParticipants.map((id) => {
+      const personId = parseObjectId(id, "Participante");
+      const raw = readString(b[`custom_${personId}`]).trim();
       return {
-        personId: new ObjectId(id),
+        personId,
         cents: raw ? parseMoney(raw) : undefined,
       };
     }),
@@ -37,39 +61,47 @@ function expenseFromForm(
 router.post(
   "/expenses",
   h(async (req, res) => {
-    const gid = new ObjectId(req.params.id);
-    const b = req.body as Record<string, string | string[]>;
-    await createExpense(expenseFromForm(gid, b));
-    res.redirect(`/g/${gid}${b.outingId ? `?outing=${b.outingId}` : ""}`);
+    const gid = req.group!._id;
+    const data = expenseFromForm(gid, req.body as Record<string, unknown>);
+    await createExpense(data);
+    res.redirect(`/g/${gid}${data.outingId ? `?outing=${data.outingId}` : ""}`);
   }),
 );
 
 router.get(
   "/expenses/:eid/edit",
   h(async (req, res) => {
-    const gid = new ObjectId(req.params.id);
-    const [group, expense, ppl, outs] = await Promise.all([
-      groups.findOne({ _id: gid }),
+    const group = req.group!;
+    const gid = group._id;
+    const eid = parseObjectId(req.params.eid, "Gasto", 404);
+    const [expense, ppl, outs] = await Promise.all([
       expenses.findOne({
-        _id: new ObjectId(req.params.eid),
+        _id: eid,
         groupId: gid,
         deletedAt: { $exists: false },
       }),
       people.find({ groupId: gid }).sort({ name: 1 }).toArray(),
       outings.find({ groupId: gid }).sort({ _id: -1 }).toArray(),
     ]);
-    if (!group || !expense) return res.status(404).send("Gasto não encontrado");
-    res.render("expenses/edit", { group, expense, people: ppl, outings: outs });
+    if (!expense) return res.status(404).send("Gasto não encontrado");
+    res.render("expenses/edit", {
+      group,
+      expense,
+      people: ppl,
+      outings: outs,
+      day: formatDateInput(expense.date),
+    });
   }),
 );
 
 router.post(
   "/expenses/:eid/edit",
   h(async (req, res) => {
-    const gid = new ObjectId(req.params.id);
+    const gid = req.group!._id;
+    const eid = parseObjectId(req.params.eid, "Gasto", 404);
     await updateExpense(
-      new ObjectId(req.params.eid),
-      expenseFromForm(gid, req.body),
+      eid,
+      expenseFromForm(gid, req.body as Record<string, unknown>),
     );
     res.redirect(`/g/${gid}`);
   }),
@@ -79,14 +111,14 @@ router.post(
 router.post(
   "/expenses/:eid/delete",
   h(async (req, res) => {
-    await expenses.updateOne(
-      {
-        _id: new ObjectId(req.params.eid),
-        groupId: new ObjectId(req.params.id),
-      },
+    const gid = req.group!._id;
+    const eid = parseObjectId(req.params.eid, "Gasto", 404);
+    const r = await expenses.updateOne(
+      { _id: eid, groupId: gid, deletedAt: { $exists: false } },
       { $set: { deletedAt: new Date() } },
     );
-    res.redirect(`/g/${req.params.id}`);
+    if (!r.matchedCount) return res.status(404).send("Gasto não encontrado");
+    res.redirect(`/g/${gid}`);
   }),
 );
 

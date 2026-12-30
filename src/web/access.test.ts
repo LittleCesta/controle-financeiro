@@ -11,7 +11,9 @@ let server: Server;
 let base: string;
 
 before(async () => {
-  server = createApp(new session.MemoryStore()).listen(0);
+  server = createApp(new session.MemoryStore(), async () => ({ ok: 1 })).listen(
+    0,
+  );
   await new Promise((ok) => server.once("listening", ok));
   base = `http://localhost:${(server.address() as AddressInfo).port}`;
 });
@@ -55,10 +57,26 @@ describe("páginas públicas", () => {
     assert.equal((await call("/cadastro")).status, 200);
   });
 
-  it("o CSS é servido", async () => {
-    const r = await call("/css/style.css");
-    assert.equal(r.status, 200);
-    assert.match(r.headers.get("content-type") ?? "", /css/);
+  it("o CSS e o JS são servidos com headers de segurança", async () => {
+    const css = await call("/css/style.css");
+    assert.equal(css.status, 200);
+    assert.match(css.headers.get("content-type") ?? "", /css/);
+    assert.equal(css.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(css.headers.get("x-frame-options"), "DENY");
+    assert.equal(css.headers.get("x-powered-by"), null);
+
+    const js = await call("/js/group.js");
+    assert.equal(js.status, 200);
+    assert.match(js.headers.get("content-type") ?? "", /javascript/);
+  });
+
+  it("/health responde ok e rota desconhecida responde 404", async () => {
+    const health = await call("/health");
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { status: "ok" });
+
+    const missing = await call("/nao-existe");
+    assert.equal(missing.status, 404);
   });
 
   it("o destino pós-login só aceita caminhos internos", async () => {

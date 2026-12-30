@@ -12,10 +12,8 @@
   <h1>Editar gasto</h1>
   <%
     const sel = (a, b) => String(a) === String(b) ? 'selected' : '';
-    const d = expense.date;
-    const day = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const amts = expense.shares.map(s => s.cents);
-    const equal = Math.max(...amts) - Math.min(...amts) <= 1; // divisão igual: deixa os campos em branco
+    const equal = amts.length === 0 || Math.max(...amts) - Math.min(...amts) <= 1; // divisão igual: deixa os campos em branco
     const byPerson = new Map(expense.shares.map(s => [String(s.personId), s.cents]));
   %>
   <section>

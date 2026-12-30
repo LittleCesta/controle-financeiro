@@ -199,6 +199,7 @@ export function createWizard(deps: WizardDeps) {
       try {
         if (!d || d.expires < Date.now()) {
           drafts.delete(id);
+          if (awaitingDate === id) awaitingDate = null;
           await ctx.answerCallbackQuery({
             text: "Esse rascunho expirou. Envie /gasto de novo.",
             show_alert: true,
@@ -209,6 +210,7 @@ export function createWizard(deps: WizardDeps) {
         d.expires = Date.now() + TTL;
         if (act === "no") {
           drafts.delete(id);
+          if (awaitingDate === id) awaitingDate = null;
           await ctx.answerCallbackQuery();
           await ctx.editMessageText("✖ Gasto cancelado.");
           return;

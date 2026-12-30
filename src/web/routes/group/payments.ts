@@ -1,25 +1,35 @@
 import { Router } from "express";
-import { ObjectId } from "mongodb";
-import { payments } from "../../../config/db";
+import { payments, people } from "../../../config/db";
 import { parseMoney } from "../../../domain/finance";
-import { h } from "../../http";
+import { h, HttpError, parseObjectId, readString } from "../../http";
 
 const router = Router({ mergeParams: true });
 
 router.post(
   "/payments",
   h(async (req, res) => {
-    const cents = parseMoney(String(req.body.amount));
-    if (cents <= 0 || req.body.from === req.body.to)
-      throw new Error("Pagamento inválido");
+    const gid = req.group!._id;
+    const cents = parseMoney(readString(req.body.amount));
+    const from = parseObjectId(req.body.from, "Pagador");
+    const to = parseObjectId(req.body.to, "Recebedor");
+    if (cents <= 0 || from.equals(to)) {
+      throw new HttpError(400, "Pagamento inválido");
+    }
+    const found = await people.countDocuments({
+      groupId: gid,
+      _id: { $in: [from, to] },
+    });
+    if (found !== 2) {
+      throw new HttpError(400, "Pessoa informada não pertence a este grupo");
+    }
     await payments.insertOne({
-      groupId: new ObjectId(req.params.id),
-      from: new ObjectId(String(req.body.from)),
-      to: new ObjectId(String(req.body.to)),
+      groupId: gid,
+      from,
+      to,
       cents,
       date: new Date(),
     });
-    res.redirect(`/g/${req.params.id}`);
+    res.redirect(`/g/${gid}`);
   }),
 );
 
@@ -27,14 +37,16 @@ router.post(
 router.post(
   "/payments/:pid/delete",
   h(async (req, res) => {
-    await payments.updateOne(
-      {
-        _id: new ObjectId(req.params.pid),
-        groupId: new ObjectId(req.params.id),
-      },
+    const gid = req.group!._id;
+    const pid = parseObjectId(req.params.pid, "Pagamento", 404);
+    const r = await payments.updateOne(
+      { _id: pid, groupId: gid, deletedAt: { $exists: false } },
       { $set: { deletedAt: new Date() } },
     );
-    res.redirect(`/g/${req.params.id}`);
+    if (!r.matchedCount) {
+      return res.status(404).send("Pagamento não encontrado");
+    }
+    res.redirect(`/g/${gid}`);
   }),
 );
 

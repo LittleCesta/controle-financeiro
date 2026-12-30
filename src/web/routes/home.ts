@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { groups, people } from "../../config/db";
 import { newToken, requireLogin } from "../auth";
-import { h } from "../http";
+import { h, HttpError, readString } from "../http";
 
 const router = Router();
 
@@ -23,8 +23,10 @@ router.post(
   requireLogin,
   h(async (req, res) => {
     const me = req.user!;
+    const name = readString(req.body.name).trim();
+    if (!name) throw new HttpError(400, "Informe o nome do grupo");
     const { insertedId } = await groups.insertOne({
-      name: String(req.body.name).trim(),
+      name,
       createdAt: new Date(),
       members: [{ userId: me._id, role: "owner" }],
       inviteToken: newToken(),
