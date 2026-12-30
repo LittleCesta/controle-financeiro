@@ -2,6 +2,8 @@ export const ENVIRONMENT = {
   currentEnv: process.env.NODE_ENV,
   currentEnvPort: process.env.PORT,
   sessionSecret: process.env.SESSION_SECRET,
+  publicUrl: process.env.PUBLIC_URL?.trim().replace(/\/+$/, "") || "",
+  timeZone: "America/Sao_Paulo",
   telegramBot: {
     token: process.env.TELEGRAM_TOKEN,
     ownerId: Number(process.env.TELEGRAM_OWNER_ID),
@@ -9,6 +11,7 @@ export const ENVIRONMENT = {
   },
   mongo: {
     mongoUrl: process.env.MONGO_URL,
+    dbName: process.env.MONGO_DB?.trim() || "divisao_gastos",
   },
 };
 
