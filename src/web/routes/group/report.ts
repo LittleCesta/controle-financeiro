@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { ObjectId } from "mongodb";
 import {
   loadReportData,
   renderReport,
@@ -13,14 +12,17 @@ const router = Router({ mergeParams: true });
 router.get(
   "/relatorio.pdf",
   h(async (req, res) => {
-    const data = await loadReportData(new ObjectId(req.params.id));
+    const data = await loadReportData(req.group!._id);
     if (!data) return res.status(404).send("Grupo não encontrado");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="${reportFileName(data.groupName)}"`,
     );
-    renderReport(res, data);
+    renderReport(res, data, (err) => {
+      console.error("Erro ao gerar PDF:", err);
+      res.destroy(err);
+    });
   }),
 );
 
