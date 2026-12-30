@@ -12,11 +12,11 @@
     "bot:prod": "tsx --env-file=.env.production src/bot/bot.ts",
     "claim": "tsx --env-file=.env.development src/scripts/claim-groups.ts",
     "claim:prod": "tsx --env-file=.env.production src/scripts/claim-groups.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "start": "npm run build && node --env-file=.env.production dist/web/server.js",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
-    "format": "prettier --write src",
-    "format:check": "prettier --check src"
+    "format": "prettier --write src public/js",
+    "format:check": "prettier --check src public/js"
   },
   "dependencies": {
     "connect-mongo": "^6.0.0",
