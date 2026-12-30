@@ -9,10 +9,12 @@ declare module "express-session" {
     userId?: string;
   }
 }
+export type PublicUser = WithId<Omit<User, "passwordHash">>;
+
 declare global {
   namespace Express {
     interface Request {
-      user?: WithId<User>;
+      user?: PublicUser;
       group?: WithId<Group>;
       role?: "owner" | "member";
     }
@@ -34,7 +36,10 @@ export async function hashPassword(pw: string) {
 }
 
 export async function verifyPassword(pw: string, stored: string) {
-  const [salt, hash] = stored.split(":");
+  const parts = stored.split(":");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  const [salt, hash] = parts;
+  if (!/^[0-9a-f]+$/i.test(salt) || !/^[0-9a-f]+$/i.test(hash)) return false;
   const expected = Buffer.from(hash, "hex");
   const actual = await scrypt(pw, Buffer.from(salt, "hex"));
   return (
@@ -68,7 +73,13 @@ export const startSession = (req: Request, userId: ObjectId) =>
 export const requireLogin: RequestHandler = async (req, res, next) => {
   try {
     const id = req.session.userId;
-    const user = id ? await users.findOne({ _id: new ObjectId(id) }) : null;
+    const user =
+      id && ObjectId.isValid(id)
+        ? await users.findOne(
+            { _id: new ObjectId(id) },
+            { projection: { passwordHash: 0 } },
+          )
+        : null;
     if (!user)
       return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
     req.user = user;
@@ -79,11 +90,15 @@ export const requireLogin: RequestHandler = async (req, res, next) => {
   }
 };
 
-// Protege tudo em /g/:id: quem não é membro recebe 404, como se o grupo não existisse
+// Protege tudo em /g/:id: quem não é membro (ou manda id inválido) recebe 404, como se o grupo não existisse
 export const requireMember: RequestHandler = async (req, res, next) => {
   try {
+    const rawId = req.params.id;
+    if (typeof rawId !== "string" || !ObjectId.isValid(rawId)) {
+      return res.status(404).send("Grupo não encontrado");
+    }
     const group = await groups.findOne({
-      _id: new ObjectId(req.params.id),
+      _id: new ObjectId(rawId),
       "members.userId": req.user!._id,
     });
     if (!group) return res.status(404).send("Grupo não encontrado");

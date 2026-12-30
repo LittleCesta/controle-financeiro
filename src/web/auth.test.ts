@@ -24,13 +24,16 @@ describe("senhas", () => {
     assert.equal(await verifyPassword("segredo123", b), true);
   });
 
-  it("recusa um hash adulterado", async () => {
+  it("recusa um hash adulterado ou malformado", async () => {
     const hash = await hashPassword("segredo123");
     const last = hash.at(-1) === "0" ? "1" : "0";
     assert.equal(
       await verifyPassword("segredo123", hash.slice(0, -1) + last),
       false,
     );
+    for (const bad of ["", "sem-dois-pontos", ":", "abc:", ":def", "zz:yy"]) {
+      assert.equal(await verifyPassword("segredo123", bad), false);
+    }
   });
 });
 
