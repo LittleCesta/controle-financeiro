@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import {
   botState,
   client,
+  ensureIndexes,
   expenses,
   groups,
   outings,
@@ -88,16 +89,7 @@ async function getMe() {
 
 // O bot só enxerga os grupos em que a conta do dono (BOT_USER_EMAIL) é membro
 async function myGroups() {
-  const email = ENVIRONMENT.telegramBot.botUserEmail?.trim().toLowerCase();
-  if (!email)
-    throw new Error(
-      "Defina BOT_USER_EMAIL no .env (o e-mail da sua conta no site)",
-    );
-  const me = await users.findOne({ email });
-  if (!me)
-    throw new Error(
-      "Conta não encontrada. Cadastre-se no site com esse e-mail",
-    );
+  const me = await getMe();
   return groups.find({ "members.userId": me._id }).toArray();
 }
 
@@ -231,6 +223,8 @@ const wizard = createWizard({
 
 const KV =
   /\b(pagou|quem|saida|saída|data):\s*("[^"]*"|“[^”]*”|[^\s,]+(?:\s*,\s*[^\s,]+)*)/gi;
+const AMOUNT_TOKEN =
+  /^(?:R\$)?(?:\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)$/i;
 
 bot.command(
   "gasto",
@@ -242,13 +236,23 @@ bot.command(
       return " ";
     });
     const words = rest.split(/\s+/).filter(Boolean);
-    const i = words.findIndex((w) => /^(R\$)?\d+([.,]\d{1,2})?$/.test(w));
+    // procura da direita para a esquerda para não confundir números na descrição (ex.: "Almoço 2 80")
+    let i = -1;
+    for (let j = words.length - 1; j >= 0; j--) {
+      if (AMOUNT_TOKEN.test(words[j])) {
+        i = j;
+        break;
+      }
+    }
     if (i < 0)
       throw new Error(
         "Não achei o valor. Ex.: /gasto Uber 60 pagou:Cesar quem:Cesar,Ana",
       );
     const cents = parseMoney(words[i]);
-    const description = words.filter((_, j) => j !== i).join(" ");
+    const hasCurrencyPrefix = i > 0 && /^R\$$/i.test(words[i - 1]);
+    const description = words
+      .filter((_, j) => j !== i && !(hasCurrencyPrefix && j === i - 1))
+      .join(" ");
 
     // Sem nenhum campo (pagou:, quem:, saida:, data:): abre o assistente com botões
     if (Object.keys(opts).length === 0) {
@@ -389,6 +393,7 @@ process.on("SIGINT", () => void shutdown("SIGINT"));
 
 client
   .connect()
+  .then(() => ensureIndexes())
   .then(() => {
     console.log("Bot rodando. Fale com ele no Telegram.");
     return bot.start();
