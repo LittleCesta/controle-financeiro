@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { ObjectId } from "mongodb";
 import {
   groups,
   people,
@@ -8,10 +7,11 @@ import {
   payments,
   users,
 } from "../../../config/db";
+import { ENVIRONMENT } from "../../../config/environment";
 import { balances, brl, settle } from "../../../domain/finance";
 import { newToken } from "../../auth";
 import { paginate } from "../../../domain/pagination";
-import { h } from "../../http";
+import { h, HttpError, readString, todayLocal } from "../../http";
 
 const router = Router({ mergeParams: true });
 
@@ -20,23 +20,21 @@ router.post(
   h(async (req, res) => {
     if (req.role !== "owner")
       return res.status(403).send("Só o dono do grupo pode gerar um novo link");
-    await groups.updateOne(
-      { _id: req.group!._id },
-      { $set: { inviteToken: newToken() } },
-    );
-    res.redirect(`/g/${req.params.id}`);
+    const gid = req.group!._id;
+    await groups.updateOne({ _id: gid }, { $set: { inviteToken: newToken() } });
+    res.redirect(`/g/${gid}`);
   }),
 );
 
 router.get(
   "/",
   h(async (req, res) => {
-    const gid = new ObjectId(req.params.id);
-    const group = await groups.findOne({ _id: gid });
-    if (!group) return res.status(404).send("Grupo não encontrado");
+    const group = req.group!;
+    const gid = group._id;
 
     const order = req.query.ordem === "asc" ? "asc" : "desc";
     const dir = order === "asc" ? 1 : -1;
+    const showAllPayments = req.query.todos_pagamentos === "1";
 
     const [ppl, outs, all, pays] = await Promise.all([
       people.find({ groupId: gid }).sort({ name: 1 }).toArray(),
@@ -61,25 +59,38 @@ router.get(
     const bal = balances(all, pays);
 
     const memberUsers = await users
-      .find({ _id: { $in: (group.members ?? []).map((m) => m.userId) } })
+      .find(
+        { _id: { $in: (group.members ?? []).map((m) => m.userId) } },
+        { projection: { passwordHash: 0 } },
+      )
       .toArray();
     const members = (group.members ?? []).map((m) => ({
       name: memberUsers.find((u) => u._id.equals(m.userId))?.name ?? "?",
       role: m.role,
     }));
+    const baseUrl =
+      ENVIRONMENT.publicUrl || `${req.protocol}://${req.get("host")}`;
     const inviteUrl = group.inviteToken
-      ? `${req.protocol}://${req.get("host")}/convite/${group.inviteToken}`
+      ? `${baseUrl}/convite/${group.inviteToken}`
       : "";
 
     // A paginação só limita o que a lista mostra: saldos, total e resumo usam todos os gastos filtrados
     const pg = paginate(shown, req.query.pagina);
-    const pageHref = (p: number) => {
+    const buildQuery = (overrides: {
+      page?: number;
+      allPayments?: boolean;
+    }) => {
       const q = new URLSearchParams();
       if (outing) q.set("outing", outing);
       q.set("ordem", order);
+      const p = overrides.page ?? pg.page;
       if (p > 1) q.set("pagina", String(p));
-      return `/g/${group._id}?${q}`;
+      if (overrides.allPayments ?? showAllPayments)
+        q.set("todos_pagamentos", "1");
+      return `/g/${gid}?${q}`;
     };
+    const pageHref = (p: number) => buildQuery({ page: p });
+    const allPaymentsHref = buildQuery({ allPayments: true });
 
     res.render("groups/show", {
       group,
@@ -93,12 +104,14 @@ router.get(
       names,
       outNames,
       brl,
+      timeZone: ENVIRONMENT.timeZone,
       expenses: pg.items,
       summary: shown,
       page: pg.page,
       pages: pg.pages,
       count: pg.total,
       pageHref,
+      allPaymentsHref,
       total: shown.reduce((s, e) => s + e.cents, 0),
       balances: ppl.map((p) => ({
         name: p.name,
@@ -109,8 +122,9 @@ router.get(
         fromName: names.get(t.from),
         toName: names.get(t.to),
       })),
-      payments: pays.slice(0, 10),
-      today: new Date().toISOString().slice(0, 10),
+      payments: showAllPayments ? pays : pays.slice(0, 10),
+      paymentsTotal: pays.length,
+      today: todayLocal(),
     });
   }),
 );
@@ -118,22 +132,22 @@ router.get(
 router.post(
   "/people",
   h(async (req, res) => {
-    await people.insertOne({
-      groupId: new ObjectId(req.params.id),
-      name: String(req.body.name).trim(),
-    });
-    res.redirect(`/g/${req.params.id}`);
+    const gid = req.group!._id;
+    const name = readString(req.body.name).trim();
+    if (!name) throw new HttpError(400, "Informe o nome da pessoa");
+    await people.insertOne({ groupId: gid, name });
+    res.redirect(`/g/${gid}`);
   }),
 );
 
 router.post(
   "/outings",
   h(async (req, res) => {
-    await outings.insertOne({
-      groupId: new ObjectId(req.params.id),
-      name: String(req.body.name).trim(),
-    });
-    res.redirect(`/g/${req.params.id}`);
+    const gid = req.group!._id;
+    const name = readString(req.body.name).trim();
+    if (!name) throw new HttpError(400, "Informe o nome da saída");
+    await outings.insertOne({ groupId: gid, name });
+    res.redirect(`/g/${gid}`);
   }),
 );
 
