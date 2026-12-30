@@ -1,2 +1,8 @@
-.env
 node_modules
+dist
+coverage
+.env*
+!.env.example
+*.rar
+*.zip
+*.log
